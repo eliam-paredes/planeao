@@ -1,6 +1,9 @@
 import { saveToLocal, loadFromLocal, STORAGE_KEYS } from '../context/LocalSave';
+import { DEFAULT_FINANCES, normalizeFinances } from './finance';
 
-export const exportPageData = (page: 'work' | 'pomodoro' | 'whiteboards') => {
+export type PageKey = 'work' | 'pomodoro' | 'whiteboards' | 'finances';
+
+export const exportPageData = (page: PageKey) => {
     let data: any = {};
     let fileName = `planeao-${page}`;
 
@@ -23,6 +26,12 @@ export const exportPageData = (page: 'work' | 'pomodoro' | 'whiteboards') => {
             version: 1,
             whiteboards: loadFromLocal(STORAGE_KEYS.STANDALONE_WHITEBOARDS, [])
         };
+    } else if (page === 'finances') {
+        data = {
+            type: 'planeao-finances',
+            version: 1,
+            finances: loadFromLocal(STORAGE_KEYS.FINANCES, DEFAULT_FINANCES)
+        };
     }
 
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -36,7 +45,7 @@ export const exportPageData = (page: 'work' | 'pomodoro' | 'whiteboards') => {
     URL.revokeObjectURL(url);
 };
 
-export const importPageData = (page: 'work' | 'pomodoro' | 'whiteboards', jsonText: string): boolean => {
+export const importPageData = (page: PageKey, jsonText: string): boolean => {
     try {
         const parsed = JSON.parse(jsonText);
         if (!parsed || typeof parsed !== 'object') {
@@ -76,6 +85,13 @@ export const importPageData = (page: 'work' | 'pomodoro' | 'whiteboards', jsonTe
                 alert('No se encontraron whiteboards válidos.');
                 return false;
             }
+        } else if (page === 'finances') {
+            if (parsed.finances && typeof parsed.finances === 'object') {
+                saveToLocal(STORAGE_KEYS.FINANCES, normalizeFinances(parsed.finances));
+            } else {
+                alert('No se encontraron datos de finanzas válidos.');
+                return false;
+            }
         }
 
         return true;
@@ -95,7 +111,8 @@ export const exportAllData = () => {
             [STORAGE_KEYS.POMODORO_TASKS]: loadFromLocal(STORAGE_KEYS.POMODORO_TASKS, []),
             [STORAGE_KEYS.POMODORO_SETTINGS]: loadFromLocal(STORAGE_KEYS.POMODORO_SETTINGS, { focusDuration: 50, restDuration: 10 }),
             [STORAGE_KEYS.WORK_PROJECTS]: loadFromLocal(STORAGE_KEYS.WORK_PROJECTS, []),
-            [STORAGE_KEYS.STANDALONE_WHITEBOARDS]: loadFromLocal(STORAGE_KEYS.STANDALONE_WHITEBOARDS, [])
+            [STORAGE_KEYS.STANDALONE_WHITEBOARDS]: loadFromLocal(STORAGE_KEYS.STANDALONE_WHITEBOARDS, []),
+            [STORAGE_KEYS.FINANCES]: loadFromLocal(STORAGE_KEYS.FINANCES, DEFAULT_FINANCES)
         }
     };
 

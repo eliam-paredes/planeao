@@ -12,6 +12,7 @@ import HabitsPage from './pages/HabitsPage';
 import { PomodoroProvider } from './context/PomodoroContext';
 import { WorkProvider } from './context/WorkContext';
 import { WhiteboardsProvider } from './context/WhiteboardsContext';
+import { FinancesProvider } from './context/FinancesContext';
 
 import { auth } from './firebase';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -45,6 +46,7 @@ function App() {
     <WorkProvider>
       <WhiteboardsProvider>
         <PomodoroProvider>
+          <FinancesProvider>
           <HashRouter>
             <Routes>
               <Route path="/" element={<MainLayout />}>
@@ -59,6 +61,7 @@ function App() {
               </Route>
             </Routes>
           </HashRouter>
+          </FinancesProvider>
         </PomodoroProvider>
       </WhiteboardsProvider>
     </WorkProvider>
