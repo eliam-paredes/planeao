@@ -1,9 +1,9 @@
 import React from 'react';
 import GoogleIcon from './GoogleIcon';
-import { exportPageData, importPageData, triggerImportFile } from '../utils/importExport';
+import { exportPageData, importPageData, triggerImportFile, type PageKey } from '../utils/importExport';
 
 interface ImportExportButtonsProps {
-    page: 'work' | 'pomodoro' | 'whiteboards';
+    page: PageKey;
     disabled?: boolean;
 }
 
