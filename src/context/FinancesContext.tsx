@@ -21,6 +21,8 @@ interface FinancesContextType extends FinancesData {
     deleteCategory: (id: string, fallbackId: string) => void;
 
     setCurrency: (currency: string) => void;
+    /** Hides Gmail messages from future imports. */
+    dismissGmail: (messageIds: string[]) => void;
     getCategory: (id: string) => FinanceCategory | undefined;
 }
 
@@ -88,6 +90,13 @@ export const FinancesProvider: React.FC<{ children: ReactNode }> = ({ children }
         setData(prev => ({ ...prev, settings: { ...prev.settings, currency } }));
     };
 
+    const dismissGmail = (messageIds: string[]) => {
+        setData(prev => ({
+            ...prev,
+            gmailDismissed: [...new Set([...prev.gmailDismissed, ...messageIds])].slice(-500),
+        }));
+    };
+
     const getCategory = (id: string) => data.categories.find(c => c.id === id);
 
     return (
@@ -101,6 +110,7 @@ export const FinancesProvider: React.FC<{ children: ReactNode }> = ({ children }
             updateCategory,
             deleteCategory,
             setCurrency,
+            dismissGmail,
             getCategory,
         }}>
             {children}

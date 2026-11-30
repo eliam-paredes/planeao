@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import GoogleIcon from '../GoogleIcon';
 import TransactionModal from './TransactionModal';
+import BankInboxPanel from './BankInboxPanel';
 import { useFinances } from '../../context/FinancesContext';
 import type { Transaction, TransactionType } from '../../types/finance';
 import { formatDayLabel, formatMoney, monthKeyOf } from '../../utils/finance';
@@ -42,6 +43,8 @@ const TransactionsTab: React.FC<TransactionsTabProps> = ({ monthKey }) => {
 
     return (
         <div className="fin-tab">
+            <BankInboxPanel />
+
             <div className="fin-toolbar">
                 <div className="fin-segmented">
                     {(['all', 'expense', 'income'] as TypeFilter[]).map(f => (
@@ -94,6 +97,7 @@ const TransactionsTab: React.FC<TransactionsTabProps> = ({ monthKey }) => {
                                             <span className="fin-tx-main">
                                                 <span className="fin-tx-title">{t.note || cat?.name || 'Sin categoría'}</span>
                                                 <span className="fin-tx-sub">
+                                                    {t.source === 'gmail' && <GoogleIcon name="mail" size={14} />}
                                                     {cat?.name ?? 'Sin categoría'}
                                                 </span>
                                             </span>
