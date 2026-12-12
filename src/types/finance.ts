@@ -10,6 +10,9 @@ export interface FinanceCategory {
     isSavings?: boolean;
 }
 
+/** Where a transaction came from. Missing means it was entered by hand. */
+export type TransactionSource = 'manual' | 'gmail';
+
 export interface Transaction {
     id: string;
     type: TransactionType;
@@ -18,6 +21,21 @@ export interface Transaction {
     categoryId: string;
     note: string;
     createdAt: number;
+    source?: TransactionSource;
+    /** Gmail message id for imported transactions (dedupe key). */
+    externalId?: string;
+}
+
+/** A bank movement parsed from a Gmail alert, waiting for review. */
+export interface BankInboxItem {
+    id: string; // Gmail message id
+    type: TransactionType;
+    amount: number;
+    currency: string;
+    date: string; // YYYY-MM-DD
+    merchant: string;
+    subject: string;
+    receivedAt: number;
 }
 
 export interface Budget {
@@ -34,4 +52,6 @@ export interface FinancesData {
     categories: FinanceCategory[];
     budgets: Budget[];
     settings: FinanceSettings;
+    /** Gmail message ids the user discarded, so a re-sync doesn't bring them back. */
+    gmailDismissed: string[];
 }

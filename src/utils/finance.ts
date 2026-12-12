@@ -1,4 +1,4 @@
-import type { FinanceCategory, FinancesData } from '../types/finance';
+import type { FinanceCategory, FinancesData, Transaction, TransactionType } from '../types/finance';
 
 export const CURRENCIES = ['DOP', 'USD'] as const;
 export const DEFAULT_CURRENCY = 'DOP';
@@ -32,6 +32,7 @@ export const DEFAULT_FINANCES: FinancesData = {
     categories: DEFAULT_CATEGORIES,
     budgets: [],
     settings: { currency: DEFAULT_CURRENCY },
+    gmailDismissed: [],
 };
 
 /** Firebase RTDB drops empty arrays, so always normalize what we load. */
@@ -46,6 +47,7 @@ export const normalizeFinances = (raw: unknown): FinancesData => {
         transactions: arr(d.transactions, []),
         categories,
         budgets: arr(d.budgets, []),
+        gmailDismissed: arr<string>(d.gmailDismissed, []).slice(-500),
         settings: {
             currency: (CURRENCIES as readonly string[]).includes(d.settings?.currency ?? '') ? d.settings!.currency : DEFAULT_CURRENCY,
         },
@@ -94,4 +96,48 @@ export const formatMoney = (amount: number, currency: string): string => {
     } catch {
         return `${currency} ${amount.toLocaleString('es')}`;
     }
+};
+
+// ── Gmail bank import: category suggestion ──────────────────────────────
+
+const KEYWORD_CATEGORIES: { re: RegExp; categoryId: string }[] = [
+    { re: /netflix|spotify|disney|hbo|max\.com|prime video|youtube|apple\.com|icloud|google \*|openai|chatgpt|anthropic|claude|adobe|canva|notion|github/i, categoryId: 'exp-subs' },
+    { re: /uber|indriver|didi|cabify|gasolin|shell|texaco|total ?energies|esso|sunix|isla|peaje|paso r[aá]pido|parqueo|parking|metro|omsa/i, categoryId: 'exp-transport' },
+    { re: /edeeste|edesur|edenorte|caasd|coraasan|claro|altice|viva|wind|internet|luz|agua|tricom/i, categoryId: 'exp-services' },
+    { re: /farmacia|carol|los hidalgos|cl[ií]nica|hospital|laboratorio|referencia|amadita|dental|m[eé]dic|seguro/i, categoryId: 'exp-health' },
+    { re: /supermercado|nacional|sirena|jumbo|bravo|ol[eé]|plaza lama|carrefour|pricesmart|colmado|restaurant|rest\.|pizza|burger|mcdonald|kfc|wendy|subway|starbucks|caf[eé]|pedidosya|hugo|ubereats|uber eats|food/i, categoryId: 'exp-food' },
+    { re: /cine|caribbean cinemas|palacio del cine|steam|playstation|xbox|nintendo|bar |discoteca|ticket/i, categoryId: 'exp-fun' },
+    { re: /amazon|aliexpress|temu|shein|ebay|zara|tienda|store|shop|ferreter[ií]a|ikea|la curacao|corripio/i, categoryId: 'exp-shopping' },
+    { re: /alquiler|renta|condominio|mantenimiento/i, categoryId: 'exp-home' },
+    { re: /n[oó]mina|salario|sueldo|payroll/i, categoryId: 'inc-salary' },
+    { re: /upwork|fiverr|payoneer|paypal|stripe|wise|deel/i, categoryId: 'inc-freelance' },
+];
+
+/**
+ * Picks a category for an imported bank movement: first one you already used
+ * for the same merchant, then keyword rules, then the "other" bucket.
+ */
+export const suggestCategoryId = (
+    item: { type: TransactionType; merchant: string; subject: string },
+    transactions: Transaction[],
+    categories: FinanceCategory[],
+): string => {
+    const valid = (id: string | undefined) =>
+        !!id && categories.some(c => c.id === id && c.type === item.type && !c.isSavings);
+
+    const merchant = item.merchant.trim().toLowerCase();
+    if (merchant) {
+        const previous = [...transactions]
+            .sort((a, b) => b.createdAt - a.createdAt)
+            .find(t => t.type === item.type && t.note.trim().toLowerCase() === merchant);
+        if (previous && valid(previous.categoryId)) return previous.categoryId;
+    }
+
+    const haystack = `${item.merchant} ${item.subject}`;
+    const rule = KEYWORD_CATEGORIES.find(r => r.re.test(haystack) && valid(r.categoryId));
+    if (rule) return rule.categoryId;
+
+    const other = item.type === 'income' ? 'inc-other' : 'exp-other';
+    if (valid(other)) return other;
+    return categories.find(c => c.type === item.type && !c.isSavings)?.id ?? '';
 };
