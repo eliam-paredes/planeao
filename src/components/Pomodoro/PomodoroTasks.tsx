@@ -4,29 +4,121 @@ import { v4 as uuidv4 } from 'uuid';
 import '../../styles/PomodoroDnD.css';
 import { saveToLocal, loadFromLocal, STORAGE_KEYS } from '../../context/LocalSave';
 
+const DAILY_LIMIT = 5;
+
 interface Task {
     id: string;
     text: string;
     completed: boolean;
+    /** Day the task belongs to (YYYY-MM-DD, local time). */
+    date?: string;
+    /** True when the task was left unfinished on a past day and moved forward. */
+    carriedOver?: boolean;
+    /** Day the task was originally planned for, set when it is carried over. */
+    originDate?: string;
 }
 
+const toKey = (d: Date) => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+};
+
+const dayKey = (offset: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    return toKey(d);
+};
+
+const DAYS = [
+    { offset: 0, label: 'Hoy' },
+    { offset: 1, label: 'Mañana' },
+    { offset: 2, label: 'Pasado mañana' },
+];
+
+const formatOrigin = (key: string) => {
+    if (key === dayKey(-1)) return 'de ayer';
+    const [y, m, d] = key.split('-').map(Number);
+    return 'del ' + new Date(y, m - 1, d).toLocaleDateString('es-DO', { day: 'numeric', month: 'short' });
+};
+
+/**
+ * Moves unfinished tasks from past days to today, marked as priority.
+ * Finished tasks from past days are dropped. Tasks without a date (older data) become today's.
+ */
+const rollOver = (list: Task[]): Task[] => {
+    const today = dayKey(0);
+    let changed = false;
+    const result: Task[] = [];
+    for (const t of list) {
+        if (!t.date) {
+            changed = true;
+            result.push({ ...t, date: today });
+        } else if (t.date < today) {
+            changed = true;
+            if (!t.completed) {
+                result.push({
+                    ...t,
+                    date: today,
+                    carriedOver: true,
+                    originDate: t.originDate ?? t.date,
+                });
+            }
+        } else {
+            result.push(t);
+        }
+    }
+    return changed ? result : list;
+};
+
 const PomodoroTasks: React.FC = () => {
-    // Load tasks from localStorage
     const [tasks, setTasks] = useState<Task[]>(() => {
-        const loadedTasks = loadFromLocal<Task[]>(STORAGE_KEYS.POMODORO_TASKS, []);
-        return Array.isArray(loadedTasks) ? loadedTasks : [];
+        const loaded = loadFromLocal<Task[]>(STORAGE_KEYS.POMODORO_TASKS, []);
+        return rollOver(Array.isArray(loaded) ? loaded : []);
     });
-
+    const [today, setToday] = useState(dayKey(0));
+    const [selectedOffset, setSelectedOffset] = useState(0);
     const [newTask, setNewTask] = useState('');
+    const [draggedId, setDraggedId] = useState<string | null>(null);
+    const [dragOverOffset, setDragOverOffset] = useState<number | null>(null);
 
-    // Save tasks to localStorage whenever they change
     useEffect(() => {
         saveToLocal(STORAGE_KEYS.POMODORO_TASKS, tasks);
     }, [tasks]);
 
+    // Detect the day changing while the app stays open.
+    useEffect(() => {
+        const check = () => {
+            const now = dayKey(0);
+            if (now !== today) {
+                setToday(now);
+                setTasks(prev => rollOver(prev));
+            }
+        };
+        const interval = setInterval(check, 60_000);
+        document.addEventListener('visibilitychange', check);
+        return () => {
+            clearInterval(interval);
+            document.removeEventListener('visibilitychange', check);
+        };
+    }, [today]);
+
+    const selectedDate = dayKey(selectedOffset);
+    const countFor = (date: string) => tasks.filter(t => t.date === date && !t.carriedOver).length;
+    const plannedCount = countFor(selectedDate);
+    const limitReached = plannedCount >= DAILY_LIMIT;
+
+    // Carried-over (priority) tasks always sit at the top.
+    const dayTasks = tasks.filter(t => t.date === selectedDate);
+    const visibleTasks = [
+        ...dayTasks.filter(t => t.carriedOver),
+        ...dayTasks.filter(t => !t.carriedOver),
+    ];
+
     const addTask = () => {
-        if (!newTask.trim()) return;
-        setTasks([...tasks, { id: uuidv4(), text: newTask, completed: false }]);
+        if (!newTask.trim() || limitReached) return;
+        setTasks([...tasks, { id: uuidv4(), text: newTask.trim(), completed: false, date: selectedDate }]);
         setNewTask('');
     };
 
@@ -72,83 +164,135 @@ const PomodoroTasks: React.FC = () => {
     };
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
-        if (e.key === 'Enter') {
-            addTask();
-        }
+        if (e.key === 'Enter') addTask();
     };
 
-    const [draggedItemIndex, setDraggedItemIndex] = useState<number | null>(null);
-
-    const handleDragStart = (e: React.DragEvent<HTMLDivElement>, index: number) => {
-        setDraggedItemIndex(index);
-        // Required for Firefox
+    const handleDragStart = (e: React.DragEvent<HTMLDivElement>, id: string) => {
+        setDraggedId(id);
         e.dataTransfer.effectAllowed = 'move';
-        // Set a transparent drag image or similar if needed, but default is usually fine
-        // Adding a class to style the drag source if desired
-        // setTimeout(() => e.target.classList.add('dragging'), 0);
     };
 
-    const handleDragEnter = (e: React.DragEvent<HTMLDivElement>, index: number) => {
-        // Prevent default to allow drop
+    // Reorder only within the same group (priority vs. planned) of the selected day.
+    const handleDragEnter = (e: React.DragEvent<HTMLDivElement>, targetId: string) => {
         e.preventDefault();
+        if (!draggedId || draggedId === targetId) return;
 
-        if (draggedItemIndex === null || draggedItemIndex === index) return;
+        const dragged = tasks.find(t => t.id === draggedId);
+        const target = tasks.find(t => t.id === targetId);
+        if (!dragged || !target || !!dragged.carriedOver !== !!target.carriedOver) return;
 
-        // Reorder list while dragging
-        const newTasks = [...tasks];
-        const draggedTask = newTasks[draggedItemIndex];
-
-        // Remove from old index
-        newTasks.splice(draggedItemIndex, 1);
-        // Add to new index
-        newTasks.splice(index, 0, draggedTask);
-
-        setTasks(newTasks);
-        setDraggedItemIndex(index);
+        const next = [...tasks];
+        const from = next.findIndex(t => t.id === draggedId);
+        next.splice(from, 1);
+        const to = next.findIndex(t => t.id === targetId);
+        next.splice(from <= to ? to + 1 : to, 0, dragged);
+        setTasks(next);
     };
 
     const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
         e.preventDefault();
-        // Necessary to allow dropping
         e.dataTransfer.dropEffect = 'move';
     };
 
     const handleDragEnd = () => {
-        setDraggedItemIndex(null);
+        setDraggedId(null);
+        setDragOverOffset(null);
     };
+
+    /** Whether the dragged task can be dropped on the given day tab. */
+    const canDropOn = (offset: number) => {
+        const dragged = tasks.find(t => t.id === draggedId);
+        if (!dragged) return false;
+        const key = dayKey(offset);
+        if (dragged.date === key) return false;
+        return countFor(key) < DAILY_LIMIT;
+    };
+
+    const handleTabDragOver = (e: React.DragEvent<HTMLButtonElement>, offset: number) => {
+        if (!draggedId) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = canDropOn(offset) ? 'move' : 'none';
+        if (dragOverOffset !== offset) setDragOverOffset(offset);
+    };
+
+    const handleTabDrop = (e: React.DragEvent<HTMLButtonElement>, offset: number) => {
+        e.preventDefault();
+        if (draggedId && canDropOn(offset)) {
+            const key = dayKey(offset);
+            // A task moved on purpose to another day becomes a regular planned task there.
+            setTasks(prev => {
+                const moved = prev.find(t => t.id === draggedId);
+                if (!moved) return prev;
+                const rest = prev.filter(t => t.id !== draggedId);
+                return [...rest, { ...moved, date: key, carriedOver: false, originDate: undefined }];
+            });
+        }
+        setDraggedId(null);
+        setDragOverOffset(null);
+    };
+
+    const completedCount = dayTasks.filter(t => t.completed).length;
 
     return (
         <div className="pomodoro-tasks glass-panel">
             <h3>
                 <span>Acciones de la Sesión</span>
                 <span className="task-count" style={{ fontSize: '0.8rem', opacity: 0.6 }}>
-                    {tasks.filter(t => t.completed).length}/{tasks.length}
+                    {completedCount}/{dayTasks.length}
                 </span>
             </h3>
+
+            <div className="task-day-tabs" role="tablist">
+                {DAYS.map(d => {
+                    const key = dayKey(d.offset);
+                    const priority = tasks.filter(t => t.date === key && t.carriedOver && !t.completed).length;
+                    const isOver = draggedId !== null && dragOverOffset === d.offset;
+                    const dropClass = isOver ? (canDropOn(d.offset) ? 'drop-ok' : 'drop-blocked') : '';
+                    return (
+                        <button
+                            key={d.offset}
+                            role="tab"
+                            aria-selected={selectedOffset === d.offset}
+                            className={`task-day-tab ${selectedOffset === d.offset ? 'active' : ''} ${draggedId ? 'drop-zone' : ''} ${dropClass}`}
+                            onClick={() => setSelectedOffset(d.offset)}
+                            onDragOver={(e) => handleTabDragOver(e, d.offset)}
+                            onDragLeave={() => setDragOverOffset(o => (o === d.offset ? null : o))}
+                            onDrop={(e) => handleTabDrop(e, d.offset)}
+                        >
+                            <span>{d.label}</span>
+                            <span className="task-day-count">
+                                {countFor(key)}/{DAILY_LIMIT}
+                                {priority > 0 && <span className="task-day-priority" title="Prioridades de días anteriores">+{priority}</span>}
+                            </span>
+                        </button>
+                    );
+                })}
+            </div>
 
             <div className="task-input-container">
                 <input
                     type="text"
-                    placeholder="Agregar una acción..."
+                    placeholder={limitReached ? `Límite de ${DAILY_LIMIT} acciones alcanzado` : 'Agregar una acción...'}
                     value={newTask}
                     onChange={(e) => setNewTask(e.target.value)}
                     onKeyDown={handleKeyDown}
                     className="task-input"
+                    disabled={limitReached}
                 />
-                <button onClick={addTask} className="btn-add-task">
+                <button onClick={addTask} className="btn-add-task" disabled={limitReached}>
                     <GoogleIcon name="add" size={20} />
                 </button>
             </div>
 
             <div className="task-list">
-                {tasks.length === 0 && <p className="no-tasks">No hay acciones pendientes</p>}
-                {tasks.map((task, index) => (
+                {visibleTasks.length === 0 && <p className="no-tasks">No hay acciones pendientes</p>}
+                {visibleTasks.map((task) => (
                     <div
                         key={task.id}
-                        className={`task-item ${task.completed ? 'completed' : ''} ${draggedItemIndex === index ? 'dragging' : ''}`}
+                        className={`task-item ${task.completed ? 'completed' : ''} ${task.carriedOver ? 'priority' : ''} ${draggedId === task.id ? 'dragging' : ''}`}
                         draggable
-                        onDragStart={(e) => handleDragStart(e, index)}
-                        onDragEnter={(e) => handleDragEnter(e, index)}
+                        onDragStart={(e) => handleDragStart(e, task.id)}
+                        onDragEnter={(e) => handleDragEnter(e, task.id)}
                         onDragOver={handleDragOver}
                         onDragEnd={handleDragEnd}
                         style={{ cursor: 'grab' }}
@@ -166,7 +310,15 @@ const PomodoroTasks: React.FC = () => {
                         <button onClick={() => toggleTask(task.id)} className="btn-toggle-task">
                             {task.completed ? <GoogleIcon name="check_box" size={20} /> : <GoogleIcon name="check_box_outline_blank" size={20} />}
                         </button>
-                        <span className="task-text">{task.text}</span>
+                        <span className="task-text">
+                            {task.text}
+                            {task.carriedOver && (
+                                <span className="task-priority-badge">
+                                    <GoogleIcon name="priority_high" size={12} />
+                                    Prioridad {task.originDate ? `· ${formatOrigin(task.originDate)}` : ''}
+                                </span>
+                            )}
+                        </span>
                         <button onClick={() => deleteTask(task.id)} className="btn-delete-task">
                             <GoogleIcon name="delete" size={16} />
                         </button>
