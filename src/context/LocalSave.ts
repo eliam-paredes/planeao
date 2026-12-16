@@ -10,7 +10,8 @@ export const STORAGE_KEYS = {
     WORK_PROJECTS: 'work-projects',
     POMODORO_SETTINGS: 'pomodoro-settings',
     STANDALONE_WHITEBOARDS: 'standalone-whiteboards',
-    FINANCES: 'finances'
+    FINANCES: 'finances',
+    NEWSLETTERS: 'newsletters'
 } as const;
 
 export interface StoragePayload<T = any> {

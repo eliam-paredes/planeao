@@ -4,15 +4,16 @@ import TransactionModal from './TransactionModal';
 import BankInboxPanel from './BankInboxPanel';
 import { useFinances } from '../../context/FinancesContext';
 import type { Transaction, TransactionType } from '../../types/finance';
-import { formatDayLabel, formatMoney, monthKeyOf } from '../../utils/finance';
+import { formatDayLabel, formatMoney, formatMonthLabel, monthKeyOf } from '../../utils/finance';
 
 interface TransactionsTabProps {
     monthKey: string;
+    onMonthChange: (monthKey: string) => void;
 }
 
 type TypeFilter = 'all' | TransactionType;
 
-const TransactionsTab: React.FC<TransactionsTabProps> = ({ monthKey }) => {
+const TransactionsTab: React.FC<TransactionsTabProps> = ({ monthKey, onMonthChange }) => {
     const { transactions, categories, settings, getCategory } = useFinances();
     const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
     const [categoryFilter, setCategoryFilter] = useState('all');
@@ -40,6 +41,27 @@ const TransactionsTab: React.FC<TransactionsTabProps> = ({ monthKey }) => {
     }, [transactions, monthKey, typeFilter, categoryFilter, search, categories]);
 
     const currency = settings.currency;
+
+    // Movements outside the month on screen (e.g. imported from Gmail), so they're one click away.
+    const otherMonths = useMemo(() => {
+        const counts = new Map<string, number>();
+        for (const t of transactions) {
+            const key = monthKeyOf(t.date);
+            if (key !== monthKey) counts.set(key, (counts.get(key) ?? 0) + 1);
+        }
+        return [...counts.entries()].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 4);
+    }, [transactions, monthKey]);
+
+    const otherMonthLinks = otherMonths.length > 0 && (
+        <div className="fin-source-actions fin-other-months">
+            <span>Movimientos en otros meses:</span>
+            {otherMonths.map(([key, count]) => (
+                <button key={key} className="glass-button fin-small" onClick={() => onMonthChange(key)}>
+                    {formatMonthLabel(key)} · {count}
+                </button>
+            ))}
+        </div>
+    );
 
     return (
         <div className="fin-tab">
@@ -73,6 +95,7 @@ const TransactionsTab: React.FC<TransactionsTabProps> = ({ monthKey }) => {
                 <div className="fin-empty glass-panel">
                     <GoogleIcon name="receipt_long" size={40} />
                     <p>No hay movimientos en este mes{typeFilter !== 'all' || categoryFilter !== 'all' || search ? ' con estos filtros' : ''}.</p>
+{otherMonthLinks}
                     <button className="glass-button fin-primary-button" onClick={() => setCreating('expense')}>Registrar el primero</button>
                 </div>
             ) : (
@@ -110,6 +133,7 @@ const TransactionsTab: React.FC<TransactionsTabProps> = ({ monthKey }) => {
                             </section>
                         );
                     })}
+                    {otherMonthLinks}
                 </div>
             )}
 

@@ -8,15 +8,18 @@ import SettingsPage from './pages/SettingsPage';
 import WorkPage from './pages/WorkPage';
 import WhiteboardsPage from './pages/WhiteboardsPage';
 import HabitsPage from './pages/HabitsPage';
+import NewslettersPage from './pages/NewslettersPage';
 
 import { PomodoroProvider } from './context/PomodoroContext';
 import { WorkProvider } from './context/WorkContext';
 import { WhiteboardsProvider } from './context/WhiteboardsContext';
 import { FinancesProvider } from './context/FinancesContext';
+import { GmailSyncProvider } from './context/GmailSyncContext';
+import { NewslettersProvider } from './context/NewslettersContext';
 
 import { auth } from './firebase';
 import { onAuthStateChanged } from 'firebase/auth';
-import { syncData } from './context/OnlineSave';
+import { markInitialSyncDone, syncData } from './context/OnlineSave';
 
 function App() {
   useEffect(() => {
@@ -29,6 +32,7 @@ function App() {
       if (user) {
         if (wasReloadedForSync) {
             // Avoid syncing again if we just reloaded to apply online data
+            markInitialSyncDone();
             return;
         }
         // Sync local data with firebase globally whenever the app initializes and user is authenticated
@@ -37,8 +41,10 @@ function App() {
             sessionStorage.setItem('planeao-reload-sync', 'true');
             // A hard refresh ensures all contexts re-mount and load the freshly synchronized local storage data automatically.
             window.location.reload();
+            return;
         }
       }
+      markInitialSyncDone();
     });
     return () => unsubscribe();
   }, []);
@@ -47,6 +53,8 @@ function App() {
       <WhiteboardsProvider>
         <PomodoroProvider>
           <FinancesProvider>
+          <GmailSyncProvider>
+          <NewslettersProvider>
           <HashRouter>
             <Routes>
               <Route path="/" element={<MainLayout />}>
@@ -54,6 +62,7 @@ function App() {
                 <Route path="pomodoro" element={<PomodoroPage />} />
                 <Route path="finances" element={<FinancesPage />} />
                 <Route path="habits" element={<HabitsPage />} />
+                <Route path="newsletters" element={<NewslettersPage />} />
                 <Route path="whiteboards" element={<WhiteboardsPage />} />
                 <Route path="settings" element={<SettingsPage />} />
                 {/* Redirect any unknown routes to home */}
@@ -61,6 +70,8 @@ function App() {
               </Route>
             </Routes>
           </HashRouter>
+          </NewslettersProvider>
+          </GmailSyncProvider>
           </FinancesProvider>
         </PomodoroProvider>
       </WhiteboardsProvider>

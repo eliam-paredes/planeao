@@ -69,7 +69,7 @@ const FinancesPage: React.FC = () => {
                 ))}
             </nav>
 
-            {tab === 'transactions' && <TransactionsTab monthKey={monthKey} />}
+            {tab === 'transactions' && <TransactionsTab monthKey={monthKey} onMonthChange={setMonthKey} />}
             {tab === 'budgets' && <BudgetsTab monthKey={monthKey} />}
             {tab === 'categories' && <CategoriesTab />}
         </div>

@@ -56,6 +56,15 @@ export const getOnlinePayload = async <T = any>(key: string): Promise<StoragePay
     }
 };
 
+let resolveInitialSync: () => void = () => {};
+/**
+ * Resolves once the app's startup sync with Firebase is done (or there is no
+ * user). Background writers (Gmail import) wait for it so they never stamp a
+ * newer _lastModified on stale local data and overwrite the online copy.
+ */
+export const initialSyncDone = new Promise<void>(resolve => { resolveInitialSync = resolve; });
+export const markInitialSyncDone = () => resolveInitialSync();
+
 /**
  * Sync data between LocalStorage and Firebase Realtime Database
  * Priorities more recent modified timestamp.
