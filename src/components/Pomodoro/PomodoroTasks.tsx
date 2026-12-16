@@ -5,6 +5,8 @@ import '../../styles/PomodoroDnD.css';
 import { saveToLocal, loadFromLocal, STORAGE_KEYS } from '../../context/LocalSave';
 
 const DAILY_LIMIT = 5;
+/** Day after tomorrow allows fewer tasks. */
+const limitFor = (offset: number) => (offset === 2 ? 2 : DAILY_LIMIT);
 
 interface Task {
     id: string;
@@ -107,7 +109,8 @@ const PomodoroTasks: React.FC = () => {
     const selectedDate = dayKey(selectedOffset);
     const countFor = (date: string) => tasks.filter(t => t.date === date && !t.carriedOver).length;
     const plannedCount = countFor(selectedDate);
-    const limitReached = plannedCount >= DAILY_LIMIT;
+    const selectedLimit = limitFor(selectedOffset);
+    const limitReached = plannedCount >= selectedLimit;
 
     // Carried-over (priority) tasks always sit at the top.
     const dayTasks = tasks.filter(t => t.date === selectedDate);
@@ -205,7 +208,7 @@ const PomodoroTasks: React.FC = () => {
         if (!dragged) return false;
         const key = dayKey(offset);
         if (dragged.date === key) return false;
-        return countFor(key) < DAILY_LIMIT;
+        return countFor(key) < limitFor(offset);
     };
 
     const handleTabDragOver = (e: React.DragEvent<HTMLButtonElement>, offset: number) => {
@@ -261,7 +264,7 @@ const PomodoroTasks: React.FC = () => {
                         >
                             <span>{d.label}</span>
                             <span className="task-day-count">
-                                {countFor(key)}/{DAILY_LIMIT}
+                                {countFor(key)}/{limitFor(d.offset)}
                                 {priority > 0 && <span className="task-day-priority" title="Prioridades de días anteriores">+{priority}</span>}
                             </span>
                         </button>
@@ -272,7 +275,7 @@ const PomodoroTasks: React.FC = () => {
             <div className="task-input-container">
                 <input
                     type="text"
-                    placeholder={limitReached ? `Límite de ${DAILY_LIMIT} acciones alcanzado` : 'Agregar una acción...'}
+                    placeholder={limitReached ? `Límite de ${selectedLimit} acciones alcanzado` : 'Agregar una acción...'}
                     value={newTask}
                     onChange={(e) => setNewTask(e.target.value)}
                     onKeyDown={handleKeyDown}
