@@ -1,4 +1,4 @@
-import { BANK_SENDERS, type RawEmail } from './bankEmail';
+import type { RawEmail } from './bankEmail';
 
 /**
  * Minimal read-only Gmail REST client. Runs entirely in the browser with the
@@ -9,17 +9,26 @@ const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 
 export class GmailAuthError extends Error {}
 
-const gmailFetch = async <T,>(path: string, token: string): Promise<T> => {
-    const res = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${token}` } });
-    if (res.status === 401) throw new GmailAuthError('El permiso de Gmail expiró.');
-    if (!res.ok) {
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+export const gmailFetch = async <T,>(path: string, token: string): Promise<T> => {
+    for (let attempt = 0; ; attempt++) {
+        const res = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+        if (res.status === 401) throw new GmailAuthError('El permiso de Gmail expiró.');
+        if (res.ok) return res.json() as Promise<T>;
         const detail = await res.text().catch(() => '');
+        // Per-user rate limit: back off and retry a few times.
+        const rateLimited = res.status === 429 || (res.status === 403 && /quota|rate ?limit/i.test(detail));
+        if (rateLimited && attempt < 3) {
+            await sleep(2000 * 2 ** attempt);
+            continue;
+        }
+        if (rateLimited) throw new Error('Google limitó las consultas a Gmail por un momento. Prueba de nuevo en un minuto.');
         throw new Error(`Gmail respondió ${res.status}${detail.includes('has not been used') || detail.includes('disabled') ? ' (la Gmail API no está habilitada en el proyecto de Google Cloud)' : ''}`);
     }
-    return res.json() as Promise<T>;
 };
 
-interface GmailPart {
+export interface GmailPart {
     mimeType?: string;
     body?: { data?: string };
     parts?: GmailPart[];
@@ -31,7 +40,7 @@ interface GmailMessage {
     payload?: GmailPart & { headers?: { name: string; value: string }[] };
 }
 
-const decodeBase64Url = (data: string): string => {
+export const decodeBase64Url = (data: string): string => {
     const bin = atob(data.replace(/-/g, '+').replace(/_/g, '/'));
     const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
     return new TextDecoder('utf-8').decode(bytes);
@@ -63,7 +72,7 @@ const extractBody = (part: GmailPart | undefined): string => {
 };
 
 /** Runs `fn` over `items` with at most `limit` requests in flight. */
-const mapLimit = async <T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> => {
+export const mapLimit = async <T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> => {
     const out: R[] = new Array(items.length);
     let next = 0;
     const worker = async () => {
@@ -76,18 +85,62 @@ const mapLimit = async <T, R>(items: T[], limit: number, fn: (item: T) => Promis
     return out;
 };
 
-/** Bank alert emails from the last `days` days, newest first. */
-export const fetchBankEmails = async (token: string, days = 45): Promise<RawEmail[]> => {
-    const q = `from:(${BANK_SENDERS.join(' OR ')}) newer_than:${days}d`;
-    const list = await gmailFetch<{ messages?: { id: string }[] }>(
-        `/messages?maxResults=200&q=${encodeURIComponent(q)}`,
-        token,
-    );
-    const ids = (list.messages ?? []).map(m => m.id);
+const normalizeName = (s: string) =>
+    s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s/_-]+/g, ' ').trim().toLowerCase();
 
-    return mapLimit(ids, 8, async id => {
+/**
+ * Emails under each of the user's Gmail labels from the last `days` days.
+ * Label names are user data (stored in their finances), never hard-coded.
+ */
+export const fetchLabelledEmails = async (
+    token: string,
+    labelNames: string[],
+    /** Ids already handled: listed but not downloaded again. */
+    skip: (id: string) => boolean,
+    days = 45,
+): Promise<{ emails: (RawEmail & { label: string })[]; listedIds: string[]; labelIds: string[]; missing: string[] }> => {
+    const { labels = [] } = await gmailFetch<{ labels?: { id: string; name: string }[] }>('/labels', token);
+    const found: { name: string; id: string }[] = [];
+    const missing: string[] = [];
+    for (const name of labelNames) {
+        const label = labels.find(l => normalizeName(l.name) === normalizeName(name));
+        if (label) found.push({ name, id: label.id });
+        else missing.push(name);
+    }
+
+    const refs: { id: string; label: string }[] = [];
+    const seen = new Set<string>();
+    for (const { name, id } of found) {
+        const list = await gmailFetch<{ messages?: { id: string }[] }>(
+            `/messages?maxResults=200&labelIds=${encodeURIComponent(id)}&q=${encodeURIComponent(`newer_than:${days}d`)}`,
+            token,
+        );
+        for (const m of list.messages ?? []) {
+            if (seen.has(m.id)) continue; // same email under two labels: first source wins
+            seen.add(m.id);
+            refs.push({ id: m.id, label: name });
+        }
+    }
+
+    const emails = await mapLimit(refs.filter(r => !skip(r.id)), 5, async ({ id, label }) => {
         const msg = await gmailFetch<GmailMessage>(`/messages/${id}?format=full`, token);
         const subject = msg.payload?.headers?.find(h => h.name.toLowerCase() === 'subject')?.value ?? '';
-        return { id, subject, body: extractBody(msg.payload), receivedAt: Number(msg.internalDate) || Date.now() };
+        return { id, label, subject, body: extractBody(msg.payload), receivedAt: Number(msg.internalDate) || Date.now() };
     });
+    return { emails, listedIds: refs.map(r => r.id), labelIds: found.map(f => f.id), missing };
+};
+
+/**
+ * Of `ids`, the messages under none of `labelIds` (or deleted): imports that
+ * came from outside the user's labels, e.g. a promo email.
+ */
+export const findUnlabelled = async (token: string, ids: string[], labelIds: string[]): Promise<string[]> => {
+    const results = await mapLimit(ids, 5, async id => {
+        const res = await fetch(`${API}/messages/${id}?format=minimal`, { headers: { Authorization: `Bearer ${token}` } });
+        if (res.status === 404) return id;
+        if (!res.ok) return null; // unknown: leave it alone
+        const msg = (await res.json()) as { labelIds?: string[] };
+        return msg.labelIds?.some(l => labelIds.includes(l)) ? null : id;
+    });
+    return results.filter((id): id is string => id !== null);
 };

@@ -1,4 +1,4 @@
-import type { FinanceCategory, FinancesData, Transaction, TransactionType } from '../types/finance';
+import type { FinanceCategory, FinancesData, GmailSource, Transaction, TransactionType } from '../types/finance';
 
 export const CURRENCIES = ['DOP', 'USD'] as const;
 export const DEFAULT_CURRENCY = 'DOP';
@@ -35,6 +35,19 @@ export const DEFAULT_FINANCES: FinancesData = {
     gmailDismissed: [],
 };
 
+/** Valid Gmail sources; migrates the old single `gmailLabel` setting. */
+const normalizeGmailSources = (settings: unknown): { gmailSources?: GmailSource[] } => {
+    const s = (settings && typeof settings === 'object' ? settings : {}) as { gmailSources?: unknown; gmailLabel?: unknown };
+    const raw: unknown[] = Array.isArray(s.gmailSources)
+        ? s.gmailSources
+        : typeof s.gmailLabel === 'string' ? [{ label: s.gmailLabel }] : [];
+    const sources = raw
+        .map(r => (r && typeof r === 'object' ? r as Partial<GmailSource> : {}))
+        .filter(r => typeof r.label === 'string' && r.label.trim())
+        .map(r => ({ label: r.label!.trim(), ...(typeof r.categoryId === 'string' && r.categoryId ? { categoryId: r.categoryId } : {}) }));
+    return sources.length ? { gmailSources: sources } : {};
+};
+
 /** Firebase RTDB drops empty arrays, so always normalize what we load. */
 export const normalizeFinances = (raw: unknown): FinancesData => {
     const d = (raw && typeof raw === 'object' ? raw : {}) as Partial<FinancesData>;
@@ -50,6 +63,7 @@ export const normalizeFinances = (raw: unknown): FinancesData => {
         gmailDismissed: arr<string>(d.gmailDismissed, []).slice(-500),
         settings: {
             currency: (CURRENCIES as readonly string[]).includes(d.settings?.currency ?? '') ? d.settings!.currency : DEFAULT_CURRENCY,
+            ...normalizeGmailSources(d.settings),
         },
     };
 };
@@ -101,6 +115,9 @@ export const formatMoney = (amount: number, currency: string): string => {
 // ── Gmail bank import: category suggestion ──────────────────────────────
 
 const KEYWORD_CATEGORIES: { re: RegExp; categoryId: string }[] = [
+    // Cash from an ATM: what it's spent on is unknown (and the ATM's name, e.g.
+    // "BANCO POPULAR SIRENA", must not match the rules below).
+    { re: /^retiro cajero/i, categoryId: 'exp-other' },
     { re: /netflix|spotify|disney|hbo|max\.com|prime video|youtube|apple\.com|icloud|google \*|openai|chatgpt|anthropic|claude|adobe|canva|notion|github/i, categoryId: 'exp-subs' },
     { re: /uber|indriver|didi|cabify|gasolin|shell|texaco|total ?energies|esso|sunix|isla|peaje|paso r[aá]pido|parqueo|parking|metro|omsa/i, categoryId: 'exp-transport' },
     { re: /edeeste|edesur|edenorte|caasd|coraasan|claro|altice|viva|wind|internet|luz|agua|tricom/i, categoryId: 'exp-services' },

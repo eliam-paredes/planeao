@@ -24,6 +24,10 @@ export interface Transaction {
     source?: TransactionSource;
     /** Gmail message id for imported transactions (dedupe key). */
     externalId?: string;
+    /** Parser version that produced an imported transaction. */
+    importVersion?: number;
+    /** Category was guessed by the import (false once the user picks one). */
+    categoryAuto?: boolean;
 }
 
 /** A bank movement parsed from a Gmail alert, waiting for review. */
@@ -36,6 +40,8 @@ export interface BankInboxItem {
     merchant: string;
     subject: string;
     receivedAt: number;
+    /** Fixed category from the Gmail source, if it sets one. */
+    categoryId?: string;
 }
 
 export interface Budget {
@@ -43,8 +49,16 @@ export interface Budget {
     limit: number; // monthly limit
 }
 
+/** A Gmail label to import movements from (user data, never in code). */
+export interface GmailSource {
+    label: string;
+    /** Category for everything under this label; omitted = guess per movement. */
+    categoryId?: string;
+}
+
 export interface FinanceSettings {
     currency: string;
+    gmailSources?: GmailSource[];
 }
 
 export interface FinancesData {

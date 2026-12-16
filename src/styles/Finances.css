@@ -1025,3 +1025,45 @@
     .fin-inbox-row .fin-tx-main { flex-basis: calc(100% - 50px); }
     .fin-inbox-select { flex: 1; }
 }
+
+.fin-inbox-label-input {
+    width: 14rem;
+    padding: 0.35rem 0.6rem;
+    font-size: 0.85rem;
+}
+
+.glass-button.fin-inbox-label {
+    max-width: 26rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-text-muted);
+}
+
+.fin-sources {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.4rem 0.75rem 0.5rem;
+}
+
+.fin-source-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--color-text-muted);
+}
+
+.fin-source-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.25rem;
+}
+
+.fin-other-months {
+    flex-wrap: wrap;
+    justify-content: center;
+    font-size: 0.85rem;
+    opacity: 0.85;
+}

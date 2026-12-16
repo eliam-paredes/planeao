@@ -262,3 +262,12 @@
 .sidebar:hover .pomodoro-text-active {
     display: inline !important;
 }
+/* Newsletter audio playing in the background */
+.nav-playing {
+    color: #f59e0b;
+    animation: nav-playing-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes nav-playing-pulse {
+    50% { opacity: 0.55; }
+}

@@ -5,9 +5,11 @@ import '../styles/Layout.css';
 import '../styles/SidebarTimer.css';
 
 import { usePomodoro } from '../context/PomodoroContext';
+import { useNewsletters } from '../context/NewslettersContext';
 
 const MainLayout: React.FC = () => {
   const { timeLeft, isActive: isTimerActive, mode } = usePomodoro();
+  const { player } = useNewsletters();
 
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
@@ -76,6 +78,13 @@ const MainLayout: React.FC = () => {
           >
             <GoogleIcon name="attach_money" size={24} />
             <span>Finanzas</span>
+          </NavLink>
+          <NavLink
+            to="/newsletters"
+            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+          >
+            <GoogleIcon name={player.playing ? 'graphic_eq' : 'newspaper'} size={24} className={player.playing ? 'nav-playing' : ''} />
+            <span>Newsletters</span>
           </NavLink>
           <NavLink
             to="/whiteboards"
