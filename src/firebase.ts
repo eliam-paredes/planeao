@@ -62,6 +62,34 @@ export const connectNewsletterGmail = async (
     return { accessToken, expiresAt: Date.now() + 55 * 60 * 1000, email };
 };
 
+/** Read the calendar list and read/write events: what the Calendar page needs. */
+export const CALENDAR_SCOPES = [
+    'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
+    'https://www.googleapis.com/auth/calendar.events',
+];
+
+/**
+ * Google Calendar access with any Google account (it can differ from the one
+ * signed in to Planeao), on a separate Firebase app instance so the main
+ * session is never touched. Only the ~1h access token is kept, on this device.
+ */
+export const connectCalendar = async (
+    hint?: string,
+): Promise<{ accessToken: string; expiresAt: number; email: string }> => {
+    const secondary = getApps().find(a => a.name === 'calendar') ?? initializeApp(firebaseConfig, 'calendar');
+    const secondaryAuth = getAuth(secondary);
+    await setPersistence(secondaryAuth, inMemoryPersistence);
+    const provider = new GoogleAuthProvider();
+    CALENDAR_SCOPES.forEach(s => provider.addScope(s));
+    provider.setCustomParameters(hint ? { login_hint: hint } : { prompt: 'select_account' });
+    const result = await signInWithPopup(secondaryAuth, provider);
+    const accessToken = GoogleAuthProvider.credentialFromResult(result)?.accessToken;
+    const email = result.user.email ?? '';
+    await signOut(secondaryAuth);
+    if (!accessToken) throw new Error('Google no devolvió permiso para usar Google Calendar.');
+    return { accessToken, expiresAt: Date.now() + 55 * 60 * 1000, email };
+};
+
 export const logOut = () => {
     return signOut(auth);
 };

@@ -40,6 +40,13 @@ const MainLayout: React.FC = () => {
             <span>Work</span>
           </NavLink>
           <NavLink
+            to="/calendar"
+            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+          >
+            <GoogleIcon name="calendar_month" size={24} />
+            <span>Calendario</span>
+          </NavLink>
+          <NavLink
             to="/pomodoro"
             className={({ isActive }) => `nav-item ${isActive ? 'active' : ''} ${isTimerActive ? `mode-${mode}-text` : ''}`}
           >

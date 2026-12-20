@@ -9,6 +9,7 @@ import WorkPage from './pages/WorkPage';
 import WhiteboardsPage from './pages/WhiteboardsPage';
 import NotesPage from './pages/NotesPage';
 import NewslettersPage from './pages/NewslettersPage';
+import CalendarPage from './pages/CalendarPage';
 
 import { PomodoroProvider } from './context/PomodoroContext';
 import { WorkProvider } from './context/WorkContext';
@@ -61,6 +62,7 @@ function App() {
             <Routes>
               <Route path="/" element={<MainLayout />}>
                 <Route index element={<WorkPage />} />
+                <Route path="calendar" element={<CalendarPage />} />
                 <Route path="pomodoro" element={<PomodoroPage />} />
                 <Route path="finances" element={<FinancesPage />} />
                 <Route path="newsletters" element={<NewslettersPage />} />
