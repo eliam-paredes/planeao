@@ -1,7 +1,7 @@
 import { saveToLocal, loadFromLocal, STORAGE_KEYS } from '../context/LocalSave';
 import { DEFAULT_FINANCES, normalizeFinances } from './finance';
 
-export type PageKey = 'work' | 'pomodoro' | 'whiteboards' | 'finances';
+export type PageKey = 'work' | 'pomodoro' | 'whiteboards' | 'notes' | 'finances';
 
 export const exportPageData = (page: PageKey) => {
     let data: any = {};
@@ -25,6 +25,12 @@ export const exportPageData = (page: PageKey) => {
             type: 'planeao-whiteboards',
             version: 1,
             whiteboards: loadFromLocal(STORAGE_KEYS.STANDALONE_WHITEBOARDS, [])
+        };
+    } else if (page === 'notes') {
+        data = {
+            type: 'planeao-notes',
+            version: 1,
+            notes: loadFromLocal(STORAGE_KEYS.NOTES, [])
         };
     } else if (page === 'finances') {
         data = {
@@ -85,6 +91,13 @@ export const importPageData = (page: PageKey, jsonText: string): boolean => {
                 alert('No se encontraron whiteboards válidos.');
                 return false;
             }
+        } else if (page === 'notes') {
+            if (Array.isArray(parsed.notes)) {
+                saveToLocal(STORAGE_KEYS.NOTES, parsed.notes);
+            } else {
+                alert('No se encontraron notas válidas.');
+                return false;
+            }
         } else if (page === 'finances') {
             if (parsed.finances && typeof parsed.finances === 'object') {
                 saveToLocal(STORAGE_KEYS.FINANCES, normalizeFinances(parsed.finances));
@@ -112,6 +125,7 @@ export const exportAllData = () => {
             [STORAGE_KEYS.POMODORO_SETTINGS]: loadFromLocal(STORAGE_KEYS.POMODORO_SETTINGS, { focusDuration: 50, restDuration: 10 }),
             [STORAGE_KEYS.WORK_PROJECTS]: loadFromLocal(STORAGE_KEYS.WORK_PROJECTS, []),
             [STORAGE_KEYS.STANDALONE_WHITEBOARDS]: loadFromLocal(STORAGE_KEYS.STANDALONE_WHITEBOARDS, []),
+            [STORAGE_KEYS.NOTES]: loadFromLocal(STORAGE_KEYS.NOTES, []),
             [STORAGE_KEYS.FINANCES]: loadFromLocal(STORAGE_KEYS.FINANCES, DEFAULT_FINANCES)
         }
     };

@@ -11,7 +11,8 @@ export const STORAGE_KEYS = {
     POMODORO_SETTINGS: 'pomodoro-settings',
     STANDALONE_WHITEBOARDS: 'standalone-whiteboards',
     FINANCES: 'finances',
-    NEWSLETTERS: 'newsletters'
+    NEWSLETTERS: 'newsletters',
+    NOTES: 'notes'
 } as const;
 
 export interface StoragePayload<T = any> {
@@ -92,6 +93,15 @@ export const loadFromLocal = <T>(key: string, fallback: T): T => {
         console.error(`Error loading from localStorage key "${key}":`, error);
         return fallback;
     }
+};
+
+/**
+ * Load a list from localStorage. Firebase drops empty arrays, so a list synced
+ * while empty can come back as a non-array: always hand back an array.
+ */
+export const loadListFromLocal = <T>(key: string): T[] => {
+    const data = loadFromLocal<unknown>(key, []);
+    return Array.isArray(data) ? (data.filter(Boolean) as T[]) : [];
 };
 
 /**

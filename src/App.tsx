@@ -7,12 +7,13 @@ import SettingsPage from './pages/SettingsPage';
 
 import WorkPage from './pages/WorkPage';
 import WhiteboardsPage from './pages/WhiteboardsPage';
-import HabitsPage from './pages/HabitsPage';
+import NotesPage from './pages/NotesPage';
 import NewslettersPage from './pages/NewslettersPage';
 
 import { PomodoroProvider } from './context/PomodoroContext';
 import { WorkProvider } from './context/WorkContext';
 import { WhiteboardsProvider } from './context/WhiteboardsContext';
+import { NotesProvider } from './context/NotesContext';
 import { FinancesProvider } from './context/FinancesContext';
 import { GmailSyncProvider } from './context/GmailSyncContext';
 import { NewslettersProvider } from './context/NewslettersContext';
@@ -51,6 +52,7 @@ function App() {
   return (
     <WorkProvider>
       <WhiteboardsProvider>
+      <NotesProvider>
         <PomodoroProvider>
           <FinancesProvider>
           <GmailSyncProvider>
@@ -61,9 +63,9 @@ function App() {
                 <Route index element={<WorkPage />} />
                 <Route path="pomodoro" element={<PomodoroPage />} />
                 <Route path="finances" element={<FinancesPage />} />
-                <Route path="habits" element={<HabitsPage />} />
                 <Route path="newsletters" element={<NewslettersPage />} />
                 <Route path="whiteboards" element={<WhiteboardsPage />} />
+                <Route path="notes" element={<NotesPage />} />
                 <Route path="settings" element={<SettingsPage />} />
                 {/* Redirect any unknown routes to home */}
                 <Route path="*" element={<Navigate to="/" replace />} />
@@ -74,6 +76,7 @@ function App() {
           </GmailSyncProvider>
           </FinancesProvider>
         </PomodoroProvider>
+      </NotesProvider>
       </WhiteboardsProvider>
     </WorkProvider>
   );

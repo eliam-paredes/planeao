@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import TimerDisplay from '../components/Pomodoro/TimerDisplay';
 import TimerSettings from '../components/Pomodoro/TimerSettings';
 import PomodoroTasks from '../components/Pomodoro/PomodoroTasks';
-import PomodoroProjectTasks from '../components/Pomodoro/PomodoroProjectTasks';
 import '../styles/Pomodoro.css';
 import { usePomodoro } from '../context/PomodoroContext';
 import ImportExportButtons from '../components/ImportExportButtons';
@@ -63,10 +62,6 @@ const PomodoroPage: React.FC = () => {
                 <div className="pomodoro-column">
                     <PomodoroTasks />
                 </div>
-            </div>
-
-            <div className="pomodoro-bottom-section">
-                <PomodoroProjectTasks />
             </div>
         </div>
     );

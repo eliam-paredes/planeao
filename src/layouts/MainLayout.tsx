@@ -40,13 +40,6 @@ const MainLayout: React.FC = () => {
             <span>Work</span>
           </NavLink>
           <NavLink
-            to="/habits"
-            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-          >
-            <GoogleIcon name="favorite" size={24} />
-            <span>Hábitos</span>
-          </NavLink>
-          <NavLink
             to="/pomodoro"
             className={({ isActive }) => `nav-item ${isActive ? 'active' : ''} ${isTimerActive ? `mode-${mode}-text` : ''}`}
           >
@@ -92,6 +85,13 @@ const MainLayout: React.FC = () => {
           >
             <GoogleIcon name="draw" size={24} />
             <span>Whiteboards</span>
+          </NavLink>
+          <NavLink
+            to="/notes"
+            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+          >
+            <GoogleIcon name="description" size={24} />
+            <span>Notas</span>
           </NavLink>
           
           <NavLink
