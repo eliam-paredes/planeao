@@ -1,8 +1,9 @@
-import { Facet, StateEffect, StateField, type EditorState, type Range, type Extension } from '@codemirror/state';
-import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
+import { Facet, Prec, StateEffect, StateField, type EditorState, type Range, type Extension } from '@codemirror/state';
+import { Decoration, EditorView, WidgetType, keymap, type DecorationSet } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
 import type { SyntaxNode } from '@lezer/common';
 import { parseWikiTarget } from './obsidianSyntax';
+import { TableWidget, enterTable, tableEdit } from './tableWidget';
 
 /* ------------------------------------------------------------------ */
 /* Configuration                                                       */
@@ -24,6 +25,34 @@ const focusedField = StateField.define<boolean>({
     create: () => false,
     update(value, tr) {
         for (const effect of tr.effects) if (effect.is(setFocused)) value = effect.value;
+        return value;
+    }
+});
+
+/**
+ * Tables stay rendered and are edited cell by cell. Their Markdown only shows while it is being
+ * typed in the document itself (writing a new table) or when a search match lands inside.
+ * This is the position of that typing, or null.
+ */
+const rawTablePos = StateField.define<number | null>({
+    create: () => null,
+    update(value, tr) {
+        const head = tr.newSelection.main.head;
+        if (tr.annotation(tableEdit)) return null;
+        if (tr.isUserEvent('select.search')) return head;
+        if (tr.docChanged) {
+            const typed = (tr.isUserEvent('input') && !tr.isUserEvent('input.paste')) || tr.isUserEvent('delete');
+            if (typed) return head;
+            return value === null ? null : tr.changes.mapPos(value);
+        }
+        if (tr.selection && value !== null) {
+            // Forget it once the cursor leaves the rows being typed
+            const doc = tr.state.doc;
+            const last = doc.lineAt(Math.max(value, head)).number;
+            for (let n = doc.lineAt(Math.min(value, head)).number; n <= last; n++) {
+                if (!doc.line(n).text.includes('|')) return null;
+            }
+        }
         return value;
     }
 });
@@ -139,53 +168,6 @@ class CalloutTitleWidget extends WidgetType {
     }
 }
 
-const escapeHtml = (text: string) =>
-    text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
-/** Tiny inline renderer for table cells */
-const renderInline = (text: string) =>
-    escapeHtml(text)
-        .replace(/`([^`]+)`/g, '<code>$1</code>')
-        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-        .replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
-        .replace(/~~([^~]+)~~/g, '<s>$1</s>')
-        .replace(/==([^=]+)==/g, '<mark>$1</mark>')
-        .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '<span class="cm-md-wikilink">$2</span>')
-        .replace(/\[\[([^\]]+)\]\]/g, '<span class="cm-md-wikilink">$1</span>')
-        .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<span class="cm-md-link">$1</span>');
-
-const splitRow = (line: string) => {
-    let row = line.trim();
-    if (row.startsWith('|')) row = row.slice(1);
-    if (row.endsWith('|') && !row.endsWith('\\|')) row = row.slice(0, -1);
-    return row.split(/(?<!\\)\|/).map(cell => cell.trim().replace(/\\\|/g, '|'));
-};
-
-class TableWidget extends WidgetType {
-    readonly source: string;
-    constructor(source: string) {
-        super();
-        this.source = source;
-    }
-    eq(other: TableWidget) { return other.source === this.source; }
-    toDOM() {
-        const wrap = document.createElement('div');
-        wrap.className = 'cm-md-table-wrap';
-        const lines = this.source.split('\n');
-        const align = lines[1] ? splitRow(lines[1]).map(cell =>
-            cell.startsWith(':') && cell.endsWith(':') ? 'center' : cell.endsWith(':') ? 'right' : 'left'
-        ) : [];
-        const head = splitRow(lines[0]);
-        const body = lines.slice(2).filter(l => l.trim()).map(splitRow);
-        const cell = (tag: string, text: string, i: number) =>
-            `<${tag} style="text-align:${align[i] ?? 'left'}">${renderInline(text)}</${tag}>`;
-        wrap.innerHTML =
-            `<table class="cm-md-table"><thead><tr>${head.map((c, i) => cell('th', c, i)).join('')}</tr></thead>` +
-            `<tbody>${body.map(r => `<tr>${head.map((_, i) => cell('td', r[i] ?? '', i)).join('')}</tr>`).join('')}</tbody></table>`;
-        return wrap;
-    }
-}
-
 /* ------------------------------------------------------------------ */
 /* Decorations                                                         */
 /* ------------------------------------------------------------------ */
@@ -202,6 +184,7 @@ function buildDecorations(state: EditorState): DecorationSet {
     const live = state.facet(livePreviewEnabled);
     const resolves = state.facet(wikiResolver);
     const focused = state.field(focusedField);
+    const rawPos = state.field(rawTablePos);
     const doc = state.doc;
     const ranges = state.selection.ranges;
     const decos: Range<Decoration>[] = [];
@@ -427,9 +410,11 @@ function buildDecorations(state: EditorState): DecorationSet {
                     if (!live) return false;
                     const start = doc.lineAt(from).from;
                     const end = doc.lineAt(to).to;
-                    if (touches(start, end)) return false;
+                    const raw = focused && rawPos !== null && rawPos >= start && rawPos <= end &&
+                        ranges.some(r => r.from >= start && r.to <= end);
+                    if (raw) return false;
                     decos.push(Decoration.replace({
-                        widget: new TableWidget(doc.sliceString(start, end)),
+                        widget: new TableWidget(doc.sliceString(start, end), from - start),
                         block: true
                     }).range(start, end));
                     return false;
@@ -458,8 +443,91 @@ const previewField = StateField.define<DecorationSet>({
     provide: field => EditorView.decorations.from(field)
 });
 
+/* ------------------------------------------------------------------ */
+/* Moving between the text and rendered tables                         */
+/* ------------------------------------------------------------------ */
+
+/** Start of the rendered table that begins/ends exactly at `pos` */
+const tableAt = (state: EditorState, pos: number, side: 'start' | 'end'): number | null => {
+    if (pos < 0 || pos > state.doc.length) return null;
+    let found: number | null = null;
+    state.field(previewField).between(pos, pos, (from, to, deco) => {
+        if (deco.spec.widget instanceof TableWidget && (side === 'start' ? from : to) === pos) found = from;
+    });
+    return found;
+};
+
+const enterFrom = (key: 'down' | 'up' | 'right' | 'left') => (view: EditorView): boolean => {
+    const { state } = view;
+    const { main, ranges } = state.selection;
+    if (ranges.length > 1 || !main.empty) return false;
+    const forward = key === 'down' || key === 'right';
+    const line = state.doc.lineAt(main.head);
+    const edge = forward ? line.to : line.from;
+    const table = forward ? tableAt(state, edge + 1, 'start') : tableAt(state, edge - 1, 'end');
+    if (table === null) return false;
+    if (key === 'right' || key === 'left') {
+        if (main.head !== edge) return false;
+    } else {
+        // Wrapped lines: only leave from the visual row next to the table
+        const caret = view.coordsAtPos(main.head);
+        const limit = view.coordsAtPos(edge);
+        if (caret && limit && Math.abs(caret.top - limit.top) > 5) return false;
+    }
+    return enterTable(view, table, forward ? 'first' : key === 'up' ? 'lastRow' : 'last');
+};
+
+/** Backspace right below a table goes into it instead of merging the text into its last row */
+const backspaceIntoTable = (view: EditorView): boolean => {
+    const { state } = view;
+    const { main, ranges } = state.selection;
+    const line = state.doc.lineAt(main.head);
+    if (ranges.length > 1 || !main.empty || main.head !== line.from || line.number === 1) return false;
+    const previous = state.doc.line(line.number - 1);
+    const below = tableAt(state, previous.to, 'end');
+    if (below !== null) {
+        const next = line.number < state.doc.lines ? state.doc.line(line.number + 1) : null;
+        if (!line.text.trim() && !next?.text.trim()) {
+            view.dispatch({
+                changes: { from: previous.to, to: line.to },
+                userEvent: 'delete.backward',
+                annotations: tableEdit.of(true)
+            });
+        }
+        return enterTable(view, below, 'last');
+    }
+    if (!line.text.trim() || previous.text.trim()) return false;
+    const table = tableAt(state, previous.from - 1, 'end');
+    return table !== null && enterTable(view, table, 'last');
+};
+
+/** Text typed on the line right below a table would become a row: keep a blank line between */
+const separateFromTable = EditorView.inputHandler.of((view, from, to, text) => {
+    const { state } = view;
+    const line = state.doc.lineAt(from);
+    if (from !== to || text.startsWith('|') || !text.trim() || line.text.trim()) return false;
+    if (tableAt(state, line.from - 1, 'end') === null) return false;
+    view.dispatch({
+        changes: { from, insert: `\n${text}` },
+        selection: { anchor: from + 1 + text.length },
+        userEvent: 'input.type',
+        scrollIntoView: true
+    });
+    return true;
+});
+
 export const livePreview = (): Extension => [
     focusedField,
+    rawTablePos,
     EditorView.focusChangeEffect.of((_state, focusing) => setFocused.of(focusing)),
-    previewField
+    previewField,
+    separateFromTable,
+    Prec.high(keymap.of([
+        { key: 'ArrowDown', run: enterFrom('down') },
+        { key: 'ArrowUp', run: enterFrom('up') },
+        { key: 'ArrowRight', run: enterFrom('right') },
+        { key: 'ArrowLeft', run: enterFrom('left') },
+        { key: 'Delete', run: enterFrom('right') },
+        { key: 'Backspace', run: backspaceIntoTable }
+    ]))
 ];

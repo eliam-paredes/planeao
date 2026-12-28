@@ -142,3 +142,28 @@ export const describeCustom = (raw: string) => {
     if (!unit) return 'Personalizada';
     return `Personalizada: cada ${i > 1 ? `${i} ${unit[1]}` : unit[0]}`;
 };
+
+const list = (items: string[]) =>
+    items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} y ${items[items.length - 1]}`;
+
+/** One sentence that says when the event happens, e.g. "Se repite cada lunes y viernes, 8 veces". */
+export const summarize = (r: Repeat, start: number) => {
+    const d = new Date(start);
+    const what = {
+        none: '',
+        custom: '',
+        daily: 'todos los días',
+        weekdays: 'de lunes a viernes',
+        weekly: `cada ${DAY_NAMES[d.getDay()]}`,
+        monthly: `el día ${d.getDate()} de cada mes`,
+        monthlyNth: repeatOptions(start).find(o => o.kind === 'monthlyNth')!.label.replace(/^Cada mes el/, 'el') + ' de cada mes',
+        yearly: `cada ${d.toLocaleDateString('es', { day: 'numeric', month: 'long' })}`,
+        days: r.days.length === 7 ? 'todos los días' : `cada ${list(sortDays(r.days).map(c => WEEK.find(w => w.code === c)!.name))}`,
+    }[r.kind];
+    let until = '';
+    if (r.end === 'until' && r.until) {
+        const [y, m, dd] = r.until.split('-').map(Number);
+        until = `, hasta el ${new Date(y, m - 1, dd).toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' })}`;
+    } else if (r.end === 'count') until = `, ${r.count} ${r.count === 1 ? 'vez' : 'veces'}`;
+    return `Se repite ${what}${until}.`;
+};

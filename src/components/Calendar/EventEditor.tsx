@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import GoogleIcon from '../GoogleIcon';
 import { addDays, EVENT_COLORS, formatTime, toDateString, type CalEvent, type CalendarInfo, type EventDraft } from '../../utils/googleCalendar';
-import { DAYS, describeCustom, fromRecurrence, NO_REPEAT, repeatOptions, toRecurrence, WEEK, type Repeat, type RepeatEnd, type RepeatKind } from '../../utils/recurrence';
+import { DAYS, describeCustom, fromRecurrence, NO_REPEAT, repeatOptions, summarize, toRecurrence, WEEK, type Repeat, type RepeatEnd, type RepeatKind } from '../../utils/recurrence';
 
 interface Props {
     /** Existing event, or null for a new one. */
@@ -23,6 +23,12 @@ const combine = (date: string, time: string) => {
     const [hh, mm] = (time || '00:00').split(':').map(Number);
     return new Date(y, m - 1, d, hh, mm).getTime();
 };
+
+const ENDS: { value: RepeatEnd; label: string }[] = [
+    { value: 'never', label: 'Nunca' },
+    { value: 'until', label: 'El día' },
+    { value: 'count', label: 'Tras' },
+];
 
 const longDate = (ms: number) =>
     new Date(ms).toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -103,6 +109,7 @@ const EventEditor: React.FC<Props> = ({ event, initial, calendars, onSave, onDel
         setRepeatDirty(true);
     };
     const options = repeatOptions(start);
+    const repeating = !repeatLoading && repeat.kind !== 'none';
 
     if (readOnly && event) {
         return (
@@ -216,34 +223,66 @@ const EventEditor: React.FC<Props> = ({ event, initial, calendars, onSave, onDel
                     </div>
                 </div>
 
-                <div className="cal-row">
+                <div className={`cal-row ${repeating ? 'cal-row-on' : ''}`}>
                     <GoogleIcon name="repeat" size={18} />
-                    <div className="cal-repeat">
-                        <select
-                            className="glass-input"
-                            value={repeat.kind}
-                            disabled={repeatLoading}
-                            onChange={e => changeRepeat({ kind: e.target.value as RepeatKind })}
-                            title="Repetición"
-                        >
-                            {repeatLoading && <option value={repeat.kind}>Cargando…</option>}
-                            {!repeatLoading && options.map(o => <option key={o.kind} value={o.kind}>{o.label}</option>)}
-                            {!repeatLoading && repeat.kind === 'custom' && repeat.raw && (
-                                <option value="custom">{describeCustom(repeat.raw)}</option>
-                            )}
-                        </select>
-                        {repeat.kind !== 'none' && repeat.kind !== 'custom' && !repeatLoading && (
-                            <span className="cal-time-group">
-                                <select
-                                    className="glass-input"
-                                    value={repeat.end}
-                                    onChange={e => changeRepeat({ end: e.target.value as RepeatEnd })}
-                                    title="Termina"
-                                >
-                                    <option value="never">Sin fin</option>
-                                    <option value="until">Hasta el</option>
-                                    <option value="count">Después de</option>
-                                </select>
+                    <select
+                        className="glass-input"
+                        value={repeat.kind}
+                        disabled={repeatLoading}
+                        onChange={e => changeRepeat({ kind: e.target.value as RepeatKind })}
+                        title="Repetición"
+                    >
+                        {repeatLoading && <option value={repeat.kind}>Cargando…</option>}
+                        {!repeatLoading && options.map(o => <option key={o.kind} value={o.kind}>{o.label}</option>)}
+                        {!repeatLoading && repeat.kind === 'custom' && repeat.raw && (
+                            <option value="custom">{describeCustom(repeat.raw)}</option>
+                        )}
+                    </select>
+                </div>
+
+                {repeating && repeat.kind !== 'custom' && (
+                    <div className="cal-repeat-card">
+                        {repeat.kind === 'days' && (
+                            <div className="cal-repeat-field">
+                                <span className="cal-repeat-label">Días</span>
+                                <div className="cal-weekdays" role="group" aria-label="Días que se repite">
+                                    {WEEK.map(w => {
+                                        const on = repeat.days.includes(w.code);
+                                        return (
+                                            <button
+                                                type="button"
+                                                key={w.code}
+                                                className={`cal-weekday ${on ? 'active' : ''}`}
+                                                aria-pressed={on}
+                                                title={w.name}
+                                                // At least one day stays on.
+                                                onClick={() => changeRepeat({ days: on ? (repeat.days.length > 1 ? repeat.days.filter(d => d !== w.code) : repeat.days) : [...repeat.days, w.code] })}
+                                            >
+                                                {w.short}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="cal-repeat-field">
+                            <span className="cal-repeat-label">Termina</span>
+                            <div className="cal-repeat-ends">
+                                <div className="cal-segmented" role="radiogroup" aria-label="Cuándo termina">
+                                    {ENDS.map(o => (
+                                        <button
+                                            type="button"
+                                            key={o.value}
+                                            role="radio"
+                                            aria-checked={repeat.end === o.value}
+                                            className={repeat.end === o.value ? 'active' : ''}
+                                            onClick={() => changeRepeat({ end: o.value })}
+                                        >
+                                            {o.label}
+                                        </button>
+                                    ))}
+                                </div>
                                 {repeat.end === 'until' && (
                                     <input
                                         type="date"
@@ -251,10 +290,11 @@ const EventEditor: React.FC<Props> = ({ event, initial, calendars, onSave, onDel
                                         value={repeat.until}
                                         min={startDate}
                                         onChange={e => changeRepeat({ until: e.target.value })}
+                                        aria-label="Último día"
                                     />
                                 )}
                                 {repeat.end === 'count' && (
-                                    <>
+                                    <span className="cal-count-wrap">
                                         <input
                                             type="number"
                                             className="glass-input cal-count"
@@ -262,35 +302,24 @@ const EventEditor: React.FC<Props> = ({ event, initial, calendars, onSave, onDel
                                             max={730}
                                             value={repeat.count}
                                             onChange={e => changeRepeat({ count: Math.max(1, Number(e.target.value) || 1) })}
+                                            aria-label="Número de veces"
                                         />
-                                        <span className="cal-muted">veces</span>
-                                    </>
+                                        <span>veces</span>
+                                    </span>
                                 )}
-                            </span>
+                            </div>
+                        </div>
+
+                        <p className="cal-repeat-summary">
+                            <GoogleIcon name="event_repeat" size={16} />
+                            {summarize(repeat, start)}
+                        </p>
+                        {repeatDirty && event?.recurring && (
+                            <p className="cal-fine">Este cambio se aplicará a toda la serie.</p>
                         )}
                     </div>
-                </div>
-                {repeat.kind === 'days' && !repeatLoading && (
-                    <div className="cal-weekdays" role="group" aria-label="Días que se repite">
-                        {WEEK.map(w => {
-                            const on = repeat.days.includes(w.code);
-                            return (
-                                <button
-                                    type="button"
-                                    key={w.code}
-                                    className={`cal-weekday ${on ? 'active' : ''}`}
-                                    aria-pressed={on}
-                                    title={w.name}
-                                    // At least one day stays on.
-                                    onClick={() => changeRepeat({ days: on ? (repeat.days.length > 1 ? repeat.days.filter(d => d !== w.code) : repeat.days) : [...repeat.days, w.code] })}
-                                >
-                                    {w.short}
-                                </button>
-                            );
-                        })}
-                    </div>
                 )}
-                {repeatDirty && event?.recurring && (
+                {repeatDirty && event?.recurring && !(repeating && repeat.kind !== 'custom') && (
                     <p className="cal-fine cal-indent">Este cambio de repetición se aplicará a toda la serie.</p>
                 )}
                 <div className="cal-row">
